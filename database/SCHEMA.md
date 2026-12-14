@@ -18,10 +18,30 @@ The database must support multiple organizations with isolated data.
 - availability
 - zones
 - appointments
+- assignments
+- status_definitions
+- status_transitions
+- domain_events
+- event_outbox
 - scheduling_holds
 - notifications
 - integrations
 - audit_events
+
+## Platform Identity and Organization Access
+
+Authentication accounts are stored in `users`, separately from domain `Person` records.
+
+- `users`: platform account status and stable user identifier.
+- `external_identities`: provider + issuer + subject mapping to one platform User; external identifiers are not organization authorization.
+- `organization_memberships`: active/inactive/suspended User access to an Organization.
+- `organization_roles`: organization-owned configurable roles.
+- `membership_roles`: role assignments constrained to the same organization and membership.
+- `role_permissions`: action-oriented permission codes granted by an organization role.
+
+The API resolves a verified identity to a persisted active User and active Organization Membership. Effective permissions are loaded from active role assignments and role-permission records; caller-supplied organization, role, and permission claims are not authoritative. Membership, role, role assignment, and permission tables enforce tenant isolation through row-level security and transaction-scoped organization context.
+
+Clerk or another identity provider must remain an adapter outside the domain model. A provider/issuer/subject tuple must be verified before using it to resolve a platform User.
 
 ## Relationships
 
@@ -76,7 +96,7 @@ Names, addresses, and other changeable values must not be used as primary identi
 
 ## Auditability
 
-Important changes must create audit events.
+Important changes must create audit events. Durable assignment status transitions also write a domain event and event-outbox entry in the same transaction as the assignment update.
 
 Examples include:
 
@@ -91,7 +111,7 @@ Examples include:
 
 ## Configuration
 
-Organization-specific configuration should be stored separately from core entity records where appropriate.
+Organization-specific configuration should be stored separately from core entity records where appropriate. Status definitions and allowed transitions are persisted by organization and entity type in `status_definitions` and `status_transitions`, with tenant row-level security and audited configuration changes.
 
 This includes:
 

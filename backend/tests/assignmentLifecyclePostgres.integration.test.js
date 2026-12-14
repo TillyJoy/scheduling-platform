@@ -23,6 +23,7 @@ test("durable assignment status lifecycle enforces configured transitions and at
   const orgA = `assignment-lifecycle-a-${suffix}`;
   const orgB = `assignment-lifecycle-b-${suffix}`;
   const roleName = `assignment_lifecycle_${suffix.replace(/[^a-zA-Z0-9_]/g, "_")}`;
+  const identityRoleId = `assignment-lifecycle-role-${suffix}`;
   const permissions = [
     "assignment:create", "assignment:read", "assignment:update",
     "status:create", "status:read", "status:update", "status:transition"
@@ -65,6 +66,25 @@ test("durable assignment status lifecycle enforces configured transitions and at
   await pool.query("INSERT INTO organizations(id,name) VALUES ($1,$2),($3,$4)", [
     orgA, "Assignment Lifecycle A", orgB, "Assignment Lifecycle B"
   ]);
+  await pool.query("INSERT INTO users (id, status) VALUES ($1, 'active')", [principalA.userId]);
+  await pool.query(
+    "INSERT INTO organization_memberships (organization_id, user_id, status) VALUES ($1, $2, 'active')",
+    [orgA, principalA.userId]
+  );
+  await pool.query(
+    "INSERT INTO organization_roles (organization_id, id, name, status) VALUES ($1, $2, $3, 'active')",
+    [orgA, identityRoleId, "Assignment lifecycle integration role"]
+  );
+  await pool.query(
+    "INSERT INTO membership_roles (organization_id, user_id, role_id) VALUES ($1, $2, $3)",
+    [orgA, principalA.userId, identityRoleId]
+  );
+  for (const permission of permissions) {
+    await pool.query(
+      "INSERT INTO role_permissions (organization_id, role_id, permission_code) VALUES ($1, $2, $3)",
+      [orgA, identityRoleId, permission]
+    );
+  }
   await pool.query(
     `INSERT INTO resources(id,organization_id,name,resource_type)
      VALUES ($1,$2,'Resource A','person'),($3,$4,'Resource B','person')`,

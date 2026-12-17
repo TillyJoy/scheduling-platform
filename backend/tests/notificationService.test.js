@@ -30,3 +30,15 @@ assert.throws(()=>service.markRead({principal:{userId:"user-a",organizationId:"o
 assert.throws(()=>service.markRead({notificationId:"n1"}),/Trusted principal is required/);
 
 console.log("Notification service tests passed.");
+
+const external = service.create({
+  principal: { ...principalA, permissions: [...principalA.permissions, "notification:dispatch"] },
+  id: "external-1", organizationId: "org-a", recipientId: "person-1",
+  recipientType: "person", channel: "email", required: true, status: "queued",
+  title: "Required communication", message: "This is not an inbox item."
+});
+assert.equal(external.recipientType, "person");
+assert.equal(external.channel, "email");
+assert.equal(external.required, true);
+assert.throws(() => service.markRead({ principal: principalA, notificationId: "external-1" }), /Only User in-app notifications/);
+assert.equal(service.listForRecipient({ principal: principalA }).some(item => item.id === "external-1"), false);

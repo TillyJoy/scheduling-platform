@@ -1,4 +1,4 @@
-const STATUSES = Object.freeze(["pending", "processing", "published", "failed"]);
+const STATUSES = Object.freeze(["pending", "processing", "published", "failed", "dead_letter"]);
 
 function deepFreezeClone(value) {
   if (Array.isArray(value)) {

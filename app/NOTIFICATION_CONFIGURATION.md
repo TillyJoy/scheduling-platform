@@ -35,6 +35,19 @@ Rules define:
 - Priority
 - Enabled state
 
+## HTTP API
+
+The authenticated API exposes the configuration service without accepting a client-supplied tenant context:
+
+- `GET /api/notification-templates` and `GET /api/notification-templates/:id` list or retrieve templates; `includeVersions=false` and `version=:number` control the returned version set.
+- `POST /api/notification-templates` creates a draft.
+- `POST /api/notification-templates/:id/versions` creates a new draft version.
+- `POST /api/notification-templates/:id/publish?version=:number` and `/archive?version=:number` change the selected version's lifecycle; omitting the version selects the latest version.
+- `GET /api/notification-rules` and `GET /api/notification-rules/:id` list or retrieve rules.
+- `POST /api/notification-rules` creates a draft; `POST /api/notification-rules/:id/publish` and `/archive` change its lifecycle.
+
+Configuration routes accept `notification:manage` as the organization-scoped management permission. The service also accepts its action-specific permissions for deployments that prefer narrower grants. Request bodies cannot override the authenticated organization; cross-organization identifiers are rejected or resolve as not found.
+
 ## Security and tenancy
 
 Configuration operations require a trusted principal and explicit action permission. Organization membership is checked by the default authorization policy. Cross-organization template references are rejected.
@@ -82,4 +95,4 @@ When database-backed configuration repositories are not provided, the existing i
 
 ## Deliberate non-goals
 
-The configuration service does not implement provider APIs, worker scheduling, retry policy administration, rate limiting, user communication preferences, recipient resolution, or the administration UI. The adjacent dispatch foundation provides durable event processing, recipient authorization, delivery-attempt persistence, bounded retry, and provider abstraction; concrete vendor integrations and administration UI remain future work.
+The configuration service does not implement provider APIs, worker scheduling, retry policy administration, rate limiting, user communication preferences, recipient resolution, or the administration UI. Authenticated configuration API routes are available, but a visual administration UI remains future work. The adjacent dispatch foundation provides durable event processing, recipient authorization, delivery-attempt persistence, bounded retry, and provider abstraction; concrete vendor integrations remain future work.

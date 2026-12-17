@@ -5,6 +5,7 @@ const { createAppState, createHandler } = require("../src/app");
 const { AuthenticationService } = require("../src/services/authenticationService");
 const { WorkOrder } = require("../src/models/workOrder");
 const { Assignment } = require("../src/models/assignment");
+const { Notification } = require("../src/models/notification");
 
 const AUTH_SECRET = "test-secret-that-is-at-least-32-bytes-long";
 
@@ -937,6 +938,134 @@ test("replaceable identity provider adapter resolves verified external subject t
     assert.equal(denied.status, 200);
     assert.deepEqual(denied.body, []);
 
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+
+test("notification inbox API is authenticated, permission-aware, recipient-scoped, and supports lifecycle actions", async () => {
+  const authenticationService = new AuthenticationService({ secret: AUTH_SECRET });
+  const state = createAppState({ authenticationService });
+  const own = new Notification({
+    id: "notification-own", organizationId: "demo-org", recipientId: "demo-user",
+    title: "Appointment confirmed", message: "Your appointment is confirmed", requiresAcknowledgement: true
+  });
+  const other = new Notification({
+    id: "notification-other", organizationId: "demo-org", recipientId: "another-user",
+    title: "Other user's notice", message: "Not visible in this inbox"
+  });
+  const noAck = new Notification({
+    id: "notification-no-ack", organizationId: "demo-org", recipientId: "demo-user",
+    title: "Information", message: "No acknowledgement required"
+  });
+  state.notificationStore.set(own.id, own);
+  state.notificationStore.set(other.id, other);
+  state.notificationStore.set(noAck.id, noAck);
+  const server = http.createServer(createHandler(state, { allowDevelopmentBypass: false }));
+  await new Promise(resolve => server.listen(0, resolve));
+  const token = authenticationService.issueToken({
+    userId: "demo-user", organizationId: "demo-org",
+    permissions: ["notification:read", "notification:acknowledge", "notification:dismiss"]
+  });
+  const noPermissionToken = authenticationService.issueToken({ userId: "demo-user", organizationId: "demo-org", permissions: [] });
+  try {
+    assert.equal((await request(server, "GET", "/api/notifications")).status, 401);
+    assert.equal((await request(server, "GET", "/api/notifications", null, { Authorization: `Bearer ${noPermissionToken}` })).status, 403);
+    const invalidFilter = await request(server, "GET", "/api/notifications?status=queued", null, { Authorization: `Bearer ${token}` });
+    assert.equal(invalidFilter.status, 400);
+
+    const inbox = await request(server, "GET", "/api/notifications", null, { Authorization: `Bearer ${token}` });
+    assert.equal(inbox.status, 200);
+    assert.deepEqual(inbox.body.map(item => item.id), ["notification-own", "notification-no-ack"]);
+
+    const read = await request(server, "POST", "/api/notifications/notification-own/read", {}, { Authorization: `Bearer ${token}` });
+    assert.equal(read.status, 200);
+    assert.equal(read.body.status, "read");
+    const acknowledged = await request(server, "POST", "/api/notifications/notification-own/acknowledge", {}, { Authorization: `Bearer ${token}` });
+    assert.equal(acknowledged.status, 200);
+    assert.equal(acknowledged.body.status, "acknowledged");
+    const dismissed = await request(server, "POST", "/api/notifications/notification-own/dismiss", {}, { Authorization: `Bearer ${token}` });
+    assert.equal(dismissed.status, 200);
+    assert.equal(dismissed.body.status, "dismissed");
+
+    const invalidAcknowledgement = await request(server, "POST", "/api/notifications/notification-no-ack/acknowledge", {}, { Authorization: `Bearer ${token}` });
+    assert.equal(invalidAcknowledgement.status, 409);
+    const otherRecipient = await request(server, "POST", "/api/notifications/notification-other/read", {}, { Authorization: `Bearer ${token}` });
+    assert.equal(otherRecipient.status, 403);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test("notification configuration API supports tenant-scoped template versioning and rule lifecycle", async () => {
+  const authenticationService = new AuthenticationService({ secret: AUTH_SECRET });
+  const state = createAppState({ authenticationService });
+  const server = http.createServer(createHandler(state, { allowDevelopmentBypass: false }));
+  await new Promise(resolve => server.listen(0, resolve));
+  const managerToken = authenticationService.issueToken({
+    userId: "notification-manager", organizationId: "demo-org", permissions: ["notification:manage"]
+  });
+  const readerToken = authenticationService.issueToken({
+    userId: "notification-reader", organizationId: "demo-org", permissions: ["notification:read"]
+  });
+  const headers = { Authorization: `Bearer ${managerToken}` };
+  try {
+    const forbidden = await request(server, "GET", "/api/notification-templates", null, { Authorization: `Bearer ${readerToken}` });
+    assert.equal(forbidden.status, 403);
+    const wrongTenant = await request(server, "POST", "/api/notification-templates", {
+      id: "wrong-tenant-template", organizationId: "other-org", name: "Wrong tenant", channel: "email", body: "Hello"
+    }, headers);
+    assert.equal(wrongTenant.status, 403);
+
+    const created = await request(server, "POST", "/api/notification-templates", {
+      id: "visit-reminder", name: "Visit reminder", channel: "email", subject: "Upcoming visit",
+      body: "Hello {{clientName}}", variables: ["clientName"]
+    }, headers);
+    assert.equal(created.status, 201);
+    assert.equal(created.body.status, "draft");
+    const publishedV1 = await request(server, "POST", "/api/notification-templates/visit-reminder/publish", {}, headers);
+    assert.equal(publishedV1.status, 200);
+    assert.equal(publishedV1.body.status, "published");
+    assert.equal(publishedV1.body.version, 1);
+
+    const version2 = await request(server, "POST", "/api/notification-templates/visit-reminder/versions", {
+      subject: "Updated visit reminder", body: "Hello {{clientName}}, your appointment is {{appointmentTime}}",
+      variables: ["clientName", "appointmentTime"]
+    }, headers);
+    assert.equal(version2.status, 201);
+    assert.equal(version2.body.version, 2);
+    assert.equal(version2.body.status, "draft");
+    const publishedV2 = await request(server, "POST", "/api/notification-templates/visit-reminder/publish?version=2", {}, headers);
+    assert.equal(publishedV2.status, 200);
+    assert.equal(publishedV2.body.version, 2);
+    assert.equal(publishedV2.body.status, "published");
+
+    const rule = await request(server, "POST", "/api/notification-rules", {
+      id: "appointment-confirmed-reminder", name: "Appointment confirmed reminder", eventType: "appointment.confirmed",
+      conditions: {}, recipientRules: [{ type: "event_payload", path: "recipientId", recipientType: "person" }],
+      templateRefs: [{ templateId: "visit-reminder", version: 2 }], allowedChannels: ["email"],
+      timing: { mode: "immediate" }, required: true, requiresAcknowledgement: false, priority: "normal", enabled: true
+    }, headers);
+    assert.equal(rule.status, 201);
+    assert.equal(rule.body.status, "draft");
+    const publishedRule = await request(server, "POST", "/api/notification-rules/appointment-confirmed-reminder/publish", {}, headers);
+    assert.equal(publishedRule.status, 200);
+    assert.equal(publishedRule.body.status, "published");
+    const rules = await request(server, "GET", "/api/notification-rules", null, headers);
+    assert.equal(rules.status, 200);
+    assert.equal(rules.body.length, 1);
+
+    const archivedRule = await request(server, "POST", "/api/notification-rules/appointment-confirmed-reminder/archive", {}, headers);
+    assert.equal(archivedRule.status, 200);
+    assert.equal(archivedRule.body.status, "archived");
+    const archivedTemplate = await request(server, "POST", "/api/notification-templates/visit-reminder/archive?version=2", {}, headers);
+    assert.equal(archivedTemplate.status, 200);
+    assert.equal(archivedTemplate.body.status, "archived");
+    const versions = await request(server, "GET", "/api/notification-templates/visit-reminder", null, headers);
+    assert.equal(versions.status, 200);
+    assert.equal(versions.body.version, 2);
+    assert.equal(versions.body.status, "archived");
   } finally {
     await new Promise(resolve => server.close(resolve));
   }

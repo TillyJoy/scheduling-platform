@@ -507,6 +507,37 @@ async function readBody(req) {
   }
 }
 
+function decodeNotificationRouteId(value) {
+  try {
+    const id = decodeURIComponent(value);
+    if (!id || id.includes("/")) throw new Error("Notification resource ID is invalid");
+    return id;
+  } catch {
+    const error = new Error("Notification resource ID is invalid");
+    error.statusCode = 400;
+    throw error;
+  }
+}
+
+function parseNotificationVersion(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const version = Number(value);
+  if (!Number.isSafeInteger(version) || version < 1) {
+    const error = new Error("version must be a positive integer");
+    error.statusCode = 400;
+    throw error;
+  }
+  return version;
+}
+
+function notificationRouteErrorStatus(error) {
+  const message = error?.message || "";
+  if (["Notification not found", "Notification template not found", "Notification template version not found", "Notification rule not found"].includes(message)) return 404;
+  if (/already exists|^Only .*|^Cannot .*|does not require acknowledgement|changed concurrently/i.test(message)) return 409;
+  if (/required|invalid|must be|must contain|not allowed|unsupported/i.test(message)) return 400;
+  return null;
+}
+
 function ensureDemoAvailability(state, startTime) {
   if (!state.demoAvailability) return;
   const start = new Date(startTime);
@@ -622,6 +653,133 @@ function createHandler(state, {
           expiresAt: p.expiresAt?.toISOString?.() || null,
           authMethod: p.authMethod || "bearer"
         });
+      }
+
+      if (req.method === "GET" && path === "/api/notifications") {
+        const status = url.searchParams.get("status");
+        const inboxStatuses = ["unread", "read", "acknowledged", "dismissed", "expired"];
+        if (status && !inboxStatuses.includes(status)) return json(res, 400, { error: "status is not a valid inbox status" });
+        return json(res, 200, await state.notificationService.listForRecipient({ principal: p, status }));
+      }
+      const notificationAction = path.match(/^\/api\/notifications\/([^/]+)\/(read|acknowledge|dismiss)$/);
+      if (req.method === "POST" && notificationAction) {
+        const notificationId = decodeNotificationRouteId(notificationAction[1]);
+        const action = notificationAction[2];
+        try {
+          const notification = action === "read"
+            ? await state.notificationService.markRead({ principal: p, notificationId })
+            : action === "acknowledge"
+              ? await state.notificationService.acknowledge({ principal: p, notificationId })
+              : await state.notificationService.dismiss({ principal: p, notificationId });
+          return json(res, 200, notification);
+        } catch (error) {
+          error.statusCode ||= notificationRouteErrorStatus(error);
+          throw error;
+        }
+      }
+
+      if (req.method === "GET" && path === "/api/notification-templates") {
+        const includeVersionsValue = url.searchParams.get("includeVersions");
+        if (includeVersionsValue !== null && !["true", "false"].includes(includeVersionsValue)) {
+          return json(res, 400, { error: "includeVersions must be true or false" });
+        }
+        return json(res, 200, await state.notificationConfigurationService.listTemplates({
+          principal: p, includeVersions: includeVersionsValue !== "false"
+        }));
+      }
+      if (req.method === "POST" && path === "/api/notification-templates") {
+        const input = await readBody(req);
+        if (!input || typeof input !== "object" || Array.isArray(input)) return json(res, 400, { error: "Request body must be a JSON object" });
+        if (input.organizationId && input.organizationId !== p.organizationId) return json(res, 403, { error: "Not authorized for the requested organization" });
+        try {
+          const template = await state.notificationConfigurationService.createTemplate({ ...input, principal: p, organizationId: p.organizationId });
+          return json(res, 201, template);
+        } catch (error) {
+          error.statusCode ||= notificationRouteErrorStatus(error);
+          throw error;
+        }
+      }
+      const notificationTemplateVersionAction = path.match(/^\/api\/notification-templates\/([^/]+)\/versions$/);
+      if (req.method === "POST" && notificationTemplateVersionAction) {
+        const templateId = decodeNotificationRouteId(notificationTemplateVersionAction[1]);
+        const input = await readBody(req);
+        if (!input || typeof input !== "object" || Array.isArray(input)) return json(res, 400, { error: "Request body must be a JSON object" });
+        if (input.organizationId && input.organizationId !== p.organizationId) return json(res, 403, { error: "Not authorized for the requested organization" });
+        const { sourceVersion, organizationId, ...versionInput } = input;
+        try {
+          const template = await state.notificationConfigurationService.createTemplateVersion({
+            principal: p, templateId,
+            sourceVersion: sourceVersion === undefined || sourceVersion === null ? undefined : parseNotificationVersion(sourceVersion),
+            input: versionInput
+          });
+          return json(res, 201, template);
+        } catch (error) {
+          error.statusCode ||= notificationRouteErrorStatus(error);
+          throw error;
+        }
+      }
+      const notificationTemplateAction = path.match(/^\/api\/notification-templates\/([^/]+)\/(publish|archive)$/);
+      if (req.method === "POST" && notificationTemplateAction) {
+        const templateId = decodeNotificationRouteId(notificationTemplateAction[1]);
+        const version = parseNotificationVersion(url.searchParams.get("version"));
+        try {
+          const template = notificationTemplateAction[2] === "publish"
+            ? await state.notificationConfigurationService.publishTemplate({ principal: p, templateId, version })
+            : await state.notificationConfigurationService.archiveTemplate({ principal: p, templateId, version });
+          return json(res, 200, template);
+        } catch (error) {
+          error.statusCode ||= notificationRouteErrorStatus(error);
+          throw error;
+        }
+      }
+      const notificationTemplateItem = path.match(/^\/api\/notification-templates\/([^/]+)$/);
+      if (req.method === "GET" && notificationTemplateItem) {
+        const templateId = decodeNotificationRouteId(notificationTemplateItem[1]);
+        const version = parseNotificationVersion(url.searchParams.get("version"));
+        try {
+          const template = await state.notificationConfigurationService.getTemplate({ principal: p, templateId, version });
+          if (!template) return json(res, 404, { error: "Notification template not found" });
+          return json(res, 200, template);
+        } catch (error) {
+          error.statusCode ||= notificationRouteErrorStatus(error);
+          throw error;
+        }
+      }
+
+      if (req.method === "GET" && path === "/api/notification-rules") {
+        return json(res, 200, await state.notificationConfigurationService.listRules({ principal: p }));
+      }
+      if (req.method === "POST" && path === "/api/notification-rules") {
+        const input = await readBody(req);
+        if (!input || typeof input !== "object" || Array.isArray(input)) return json(res, 400, { error: "Request body must be a JSON object" });
+        if (input.organizationId && input.organizationId !== p.organizationId) return json(res, 403, { error: "Not authorized for the requested organization" });
+        try {
+          const rule = await state.notificationConfigurationService.createRule({ ...input, principal: p, organizationId: p.organizationId });
+          return json(res, 201, rule);
+        } catch (error) {
+          error.statusCode ||= notificationRouteErrorStatus(error);
+          throw error;
+        }
+      }
+      const notificationRuleAction = path.match(/^\/api\/notification-rules\/([^/]+)\/(publish|archive)$/);
+      if (req.method === "POST" && notificationRuleAction) {
+        const ruleId = decodeNotificationRouteId(notificationRuleAction[1]);
+        try {
+          const rule = notificationRuleAction[2] === "publish"
+            ? await state.notificationConfigurationService.publishRule({ principal: p, ruleId })
+            : await state.notificationConfigurationService.archiveRule({ principal: p, ruleId });
+          return json(res, 200, rule);
+        } catch (error) {
+          error.statusCode ||= notificationRouteErrorStatus(error);
+          throw error;
+        }
+      }
+      const notificationRuleItem = path.match(/^\/api\/notification-rules\/([^/]+)$/);
+      if (req.method === "GET" && notificationRuleItem) {
+        const ruleId = decodeNotificationRouteId(notificationRuleItem[1]);
+        const rule = await state.notificationConfigurationService.getRule({ principal: p, ruleId });
+        if (!rule) return json(res, 404, { error: "Notification rule not found" });
+        return json(res, 200, rule);
       }
 
       if (req.method === "GET" && path === "/api/statuses") {

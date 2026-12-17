@@ -40,6 +40,17 @@ Processing requires a trusted principal with `notification:dispatch`.
 
 Tenant identity is derived from the trusted principal and must match the event organization.
 
+## Inbox API
+
+The authenticated in-app inbox API is recipient-scoped to the trusted platform User:
+
+- `GET /api/notifications` lists the caller's unexpired in-app notifications; the optional `status` filter accepts inbox lifecycle states.
+- `POST /api/notifications/:id/read` marks an item read.
+- `POST /api/notifications/:id/acknowledge` records acknowledgement only when the notification requires it.
+- `POST /api/notifications/:id/dismiss` dismisses an item.
+
+These routes require `notification:read`, `notification:acknowledge`, and `notification:dismiss` respectively. The API does not expose an endpoint for arbitrary notification creation; communication requests are produced by the domain-event processor.
+
 ## Delivery and reliability contract
 
 Each notification/communication retains its recipient type, channel, rule, mandatory flag, template provenance, and content. Individual delivery-attempt records retain the delivery provider/channel, attempt number, stable provider idempotency key across retries, lifecycle status, error information, lease, and relevant timestamps. Applicable lifecycle states include pending, sent, delivered, failed, suppressed, and expired; exact state applicability may vary by channel/provider. A delivery record represents delivery processing and is distinct from the notification request and the underlying business record.

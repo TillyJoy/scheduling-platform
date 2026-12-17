@@ -291,7 +291,8 @@ class NotificationConfigurationService {
     this.auditStore.push(new AuditEvent({id:action+":"+entityId+":"+String(this.auditStore.length+1),organizationId,userId,action,entityType,entityId,newValue}));
   }
   static defaultAuthorize(principal,action,{organizationId}){
-    return principal.organizationId===organizationId&&Array.isArray(principal.permissions)&&principal.permissions.includes(action);
+    return principal.organizationId===organizationId&&Array.isArray(principal.permissions)&&
+      (principal.permissions.includes("notification:manage")||principal.permissions.includes(action));
   }
 }
 module.exports={NotificationConfigurationService,ACTIONS};

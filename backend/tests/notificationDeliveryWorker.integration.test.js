@@ -398,7 +398,8 @@ test("delivery worker stops at max attempts and never retries a permanent provid
   assert.equal(nextPoll.length,0);
   assert.equal(retryableCalls,1);
   assert.equal(permanentCalls,1);
-  assert.equal((await tx(principal,"verify.no-retries",db=>deliveryRepo.listForNotification({principal,notificationId:notification.id,db}))).length,2);
+  assert.equal((await tx(principal,"verify.no-retries-email",db=>deliveryRepo.listForNotification({principal,notificationId:emailNotification.id,db}))).length,1);
+  assert.equal((await tx(principal,"verify.no-retries-sms",db=>deliveryRepo.listForNotification({principal,notificationId:smsNotification.id,db}))).length,1);
 });
 
 

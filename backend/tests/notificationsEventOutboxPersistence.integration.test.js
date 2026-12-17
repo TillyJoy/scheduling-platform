@@ -10,6 +10,7 @@ test("durable Notifications / Domain Events / Outbox are tenant-safe, replay-saf
   const {DomainEventRepository}=require("../src/repositories/domainEventRepository");
   const {DomainEventOutboxRepository}=require("../src/repositories/domainEventOutboxRepository");
   const {NotificationRepository}=require("../src/repositories/notificationRepository");
+  const {AuditEventRepository}=require("../src/repositories/auditEventRepository");
   const {NotificationDeliveryAttemptRepository}=require("../src/repositories/notificationDeliveryAttemptRepository");
   const {NotificationService}=require("../src/services/notificationService");
   const pool=createDatabasePool();
@@ -29,7 +30,8 @@ test("durable Notifications / Domain Events / Outbox are tenant-safe, replay-saf
   const outboxRepo=new DomainEventOutboxRepository({pool});
   const notificationRepo=new NotificationRepository({pool});
   const deliveryRepo=new NotificationDeliveryAttemptRepository({pool});
-  const notificationService=new NotificationService({notificationRepository:notificationRepo,transaction});
+  const auditRepo=new AuditEventRepository({pool});
+  const notificationService=new NotificationService({notificationRepository:notificationRepo,auditRepository:auditRepo,transaction});
   const {DomainEventService}=require("../src/services/domainEventService");
   const domainEventService=new DomainEventService({eventRepository:eventRepo,outboxRepository:outboxRepo,transaction});
 

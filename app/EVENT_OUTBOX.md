@@ -16,34 +16,31 @@ The current backend implementation provides:
 
 - organization-scoped outbox entries
 - duplicate event protection
-- pending/processing/published/failed lifecycle states
+- pending/processing/published/failed/dead-letter lifecycle states
 - attempt counting
 - retry scheduling through `availableAt`
 - explicit dispatch authorization
 - tenant isolation
 - audit records for enqueue operations
 - an injectable store so the behavior can be tested independently of database technology
+- a durable PostgreSQL repository path when the database is configured, while preserving the in-memory foundation for no-database/test mode
 
-The current store remains in-memory. This is intentionally a foundation and does **not** yet provide a production transaction or crash-recovery guarantee.
+The in-memory store remains available for no-database/test mode. With PostgreSQL configured, domain events and outbox entries are durably persisted and can be claimed transactionally with `FOR UPDATE SKIP LOCKED`. The application emits the domain event and outbox entry in the same database transaction.
 
 ## Production boundary
 
-Before production event processing is enabled, a persistent implementation must provide an atomic operation that commits the domain change and its outbox record together.
+The PostgreSQL path persists the domain event and outbox entry in the same transaction as the originating Field Visit / Actual Work change. Other domain writers that publish events must use the same transaction handle rather than coordinating independent writes.
 
-The production design should use a database transaction/outbox pattern rather than trying to coordinate two independent writes from application code.
-
-The dispatcher must also use an atomic claim/lease operation so multiple workers cannot publish the same entry concurrently.
+The dispatcher uses an atomic claim/lease operation with `FOR UPDATE SKIP LOCKED`, and completion/failure is conditional on the exact lease token. This prevents concurrent workers and expired workers from overwriting a newer claim.
 
 ## Retry behavior
 
-The outbox records failed attempts and the next `availableAt` time. The retry policy itself remains configurable and should be implemented by the dispatcher layer.
+The dispatcher applies injected backoff and a bounded maximum-attempt count. Permanent failures and exhausted attempts enter a non-retryable `dead_letter` state. Expired leases are recovered; once the attempt ceiling is reached, recovery dead-letters the entry rather than making it eligible forever. Completion/failure updates require the exact lease token, so a stale worker cannot publish or fail an entry after another worker has reclaimed it.
+
+The retry/backoff policy can be supplied by application composition; organization-admin configuration remains a separate follow-up. Operator-facing dead-letter inspection/replay, ordering guarantees where required, event schema/version evolution, and retention policies remain future operational work.
 
 The platform should eventually support:
 
-- exponential backoff
-- maximum attempts
-- dead-letter handling
-- stale lease recovery
 - idempotent downstream consumers
 - ordering guarantees where required
 - event schema/version evolution
@@ -67,4 +64,4 @@ This increment does not implement:
 - recipient resolution
 - email/SMS/push providers
 - administration UI
-- final retry/backoff policy
+- organization-admin configuration of retry/backoff policy

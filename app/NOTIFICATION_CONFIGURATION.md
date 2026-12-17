@@ -2,7 +2,7 @@
 
 ## Status
 
-Implemented as the next Notifications & Communications foundation increment.
+Service, durable persistence, and authenticated configuration API implemented. Visual administration UI remains future work.
 
 ## Architecture
 

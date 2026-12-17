@@ -5,6 +5,7 @@ const {createDatabasePool,runMigrations,withTransaction}=require("../src/databas
 const {NotificationTemplateRepository}=require("../src/repositories/notificationTemplateRepository");
 const {NotificationRuleRepository}=require("../src/repositories/notificationRuleRepository");
 const {NotificationRepository}=require("../src/repositories/notificationRepository");
+const {NotificationDeliveryAttemptRepository}=require("../src/repositories/notificationDeliveryAttemptRepository");
 const {AuditEventRepository}=require("../src/repositories/auditEventRepository");
 const {NotificationService}=require("../src/services/notificationService");
 const {NotificationConfigurationService}=require("../src/services/notificationConfigurationService");
@@ -34,18 +35,19 @@ test("durable notification configuration pins versions, survives fresh instances
     const templateRepository=new NotificationTemplateRepository({pool});
     const ruleRepository=new NotificationRuleRepository({pool,templateRepository});
     const notificationRepository=new NotificationRepository({pool});
+    const deliveryAttemptRepository=new NotificationDeliveryAttemptRepository({pool});
     const auditRepository=new AuditEventRepository({pool});
     const configurationService=new NotificationConfigurationService({
       templateRepository,ruleRepository,auditRepository,transaction,
       authorize:NotificationConfigurationService.defaultAuthorize
     });
     const notificationService=new NotificationService({notificationRepository,auditRepository,transaction});
-    return {templateRepository,ruleRepository,notificationRepository,auditRepository,configurationService,notificationService};
+    return {templateRepository,ruleRepository,notificationRepository,deliveryAttemptRepository,auditRepository,configurationService,notificationService};
   };
   await pool.query("INSERT INTO organizations(id,name) VALUES($1,$2),($3,$4)",[orgA,"Config A",orgB,"Config B"]);
   await pool.query('CREATE ROLE "'+role+'" NOLOGIN NOSUPERUSER NOBYPASSRLS');
   await pool.query('GRANT USAGE ON SCHEMA public TO "'+role+'"');
-  await pool.query('GRANT SELECT,INSERT,UPDATE,DELETE ON organizations,notifications,notification_templates,notification_rules TO "'+role+'"');
+  await pool.query('GRANT SELECT,INSERT,UPDATE,DELETE ON organizations,notifications,notification_templates,notification_rules,notification_delivery_attempts TO "'+role+'"');
   await pool.query('GRANT SELECT,INSERT ON audit_events TO "'+role+'"');
 
   // Data and audit rows intentionally use a unique organization per test run.
@@ -178,6 +180,7 @@ test("durable notification configuration pins versions, survives fresh instances
 
   const processor=new NotificationEventProcessor({
     ruleStore:new Map(),templateStore:new Map(),notificationService:services.notificationService,
+    deliveryAttemptRepository:services.deliveryAttemptRepository,
     configurationService:services.configurationService,transaction,durableConfiguration:true,
     recipientRepository:{isActiveMember:async()=>true}
   });

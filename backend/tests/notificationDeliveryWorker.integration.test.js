@@ -40,7 +40,7 @@ test("durable notification delivery worker processes events, retries safely, and
   const processorRules=new Map();
   const templates=new Map();
   const recipientRepository={isActiveMember:async()=>true};
-  const processor=new NotificationEventProcessor({ruleStore:processorRules,templateStore:templates,notificationService,deliveryAttemptRepository:deliveryRepo,recipientRepository});
+  const processor=new NotificationEventProcessor({ruleStore:processorRules,templateStore:templates,notificationService,deliveryAttemptRepository:deliveryRepo,transaction:tx,recipientRepository});
   const providers=new NotificationProviderRegistry();
   providers.register("email","fake",{send:async request=>({status:"success",providerMessageId:"provider-"+request.deliveryAttemptId})});
 
@@ -62,6 +62,7 @@ test("durable notification delivery worker processes events, retries safely, and
       await db.query("DELETE FROM audit_events WHERE organization_id=$1",[org]);
       await db.query("DELETE FROM organizations WHERE id=$1",[org]);
     }).catch(()=>{});
+    await pool.query('DROP OWNED BY "'+role+'"').catch(()=>{});
     await pool.query('DROP ROLE IF EXISTS "'+role+'"').catch(()=>{});
     await pool.end();
   });
@@ -248,6 +249,7 @@ test("notification delivery claims skip rows locked by another PostgreSQL transa
       await db.query("DELETE FROM notifications WHERE organization_id=$1",[org]);
       await db.query("DELETE FROM organizations WHERE id=$1",[org]);
     }).catch(()=>{});
+    await pool.query('DROP OWNED BY "'+role+'"').catch(()=>{});
     await pool.query('DROP ROLE IF EXISTS "'+role+'"').catch(()=>{});
     await pool.end();
   });
@@ -315,7 +317,7 @@ test("delivery worker stops at max attempts and never retries a permanent provid
   const deliveryRepo=new NotificationDeliveryAttemptRepository({pool});
   const eventRepo=new DomainEventRepository({pool});
   const outboxRepo=new DomainEventOutboxRepository({pool});
-  const processor=new NotificationEventProcessor({ruleStore:new Map(),templateStore:new Map(),notificationService:new NotificationService({notificationRepository:notificationRepo,transaction:tx}),deliveryAttemptRepository:deliveryRepo,recipientRepository});
+  const processor=new NotificationEventProcessor({ruleStore:new Map(),templateStore:new Map(),notificationService:new NotificationService({notificationRepository:notificationRepo,transaction:tx}),deliveryAttemptRepository:deliveryRepo,transaction:tx,recipientRepository});
   t.after(async()=>{
     await tx({...principal,userId:"cleanup"},"test.cleanup",async db=>{
       await db.query("DELETE FROM notification_delivery_attempts WHERE organization_id=$1",[org]);
@@ -325,6 +327,7 @@ test("delivery worker stops at max attempts and never retries a permanent provid
       await db.query("DELETE FROM audit_events WHERE organization_id=$1",[org]);
       await db.query("DELETE FROM organizations WHERE id=$1",[org]);
     }).catch(()=>{});
+    await pool.query('DROP OWNED BY "'+role+'"').catch(()=>{});
     await pool.query('DROP ROLE IF EXISTS "'+role+'"').catch(()=>{});
     await pool.end();
   });
@@ -414,7 +417,7 @@ test("a new worker instance recovers persisted stale delivery and event leases a
   const eventRepo=new DomainEventRepository({pool}),outboxRepo=new DomainEventOutboxRepository({pool});
   const notificationRepo=new NotificationRepository({pool}),deliveryRepo=new NotificationDeliveryAttemptRepository({pool});
   const notificationService=new NotificationService({notificationRepository:notificationRepo,transaction:tx});
-  const processor=new NotificationEventProcessor({ruleStore:new Map(),templateStore:new Map(),notificationService,deliveryAttemptRepository:deliveryRepo,recipientRepository});
+  const processor=new NotificationEventProcessor({ruleStore:new Map(),templateStore:new Map(),notificationService,deliveryAttemptRepository:deliveryRepo,transaction:tx,recipientRepository});
   const providers=new NotificationProviderRegistry();
   providers.register("email","fake",{send:async request=>({status:"success",providerMessageId:"restart-provider-"+request.deliveryAttemptId})});
   t.after(async()=>{
@@ -426,6 +429,7 @@ test("a new worker instance recovers persisted stale delivery and event leases a
       await db.query("DELETE FROM audit_events WHERE organization_id=$1",[org]);
       await db.query("DELETE FROM organizations WHERE id=$1",[org]);
     }).catch(()=>{});
+    await pool.query('DROP OWNED BY "'+role+'"').catch(()=>{});
     await pool.query('DROP ROLE IF EXISTS "'+role+'"').catch(()=>{});
     await pool.end();
   });

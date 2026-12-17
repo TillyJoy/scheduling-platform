@@ -41,6 +41,7 @@ test("durable Notifications / Domain Events / Outbox are tenant-safe, replay-saf
       await db.query("DELETE FROM domain_events WHERE organization_id=$1",[org]);
     }).catch(()=>{});
     try{
+      await pool.query('DROP OWNED BY "'+role+'"').catch(()=>{});
       await pool.query('DROP ROLE IF EXISTS "'+role+'"').catch(()=>{});
     }finally{await pool.end();}
   });
@@ -114,10 +115,11 @@ test("durable Notifications / Domain Events / Outbox are tenant-safe, replay-saf
   const rollbackCheck=await transaction(principalA,"rollback.check",db=>db.query("SELECT count(*)::int AS count FROM notifications WHERE organization_id=$1 AND id=$2",[orgA,"rollback-"+suffix]));
   assert.equal(rollbackCheck.rows[0].count,0);
 
-  await assert.rejects(
-    ()=>transaction(principalA,"notification.duplicate",db=>notificationRepo.create({principal:principalA,notification:new Notification({id:"notification-duplicate-"+suffix,organizationId:orgA,recipientId:principalA.userId,title:"Duplicate",message:"x",deliveryKey:"delivery-"+suffix}),db})),
-    /duplicate|unique/i
-  );
+  const duplicate=await transaction(principalA,"notification.duplicate",db=>notificationRepo.createWithResult({
+    principal:principalA,notification:new Notification({id:"notification-duplicate-"+suffix,organizationId:orgA,recipientId:principalA.userId,title:"Duplicate",message:"x",deliveryKey:"delivery-"+suffix}),db
+  }));
+  assert.equal(duplicate.created,false);
+  assert.equal(duplicate.notification.id,notification.id);
   const audits=await transaction(principalA,"audit.read",db=>db.query("SELECT action,entity_type FROM audit_events WHERE organization_id=$1",[orgA]));
   assert.ok(audits.rows.some(row=>row.action==="notification.created"&&row.entity_type==="notification"));
 });

@@ -22,6 +22,10 @@ function formatTime(value) {
   return new Date(value).toLocaleTimeString([], { timeZone:"UTC", hour:"numeric", minute:"2-digit" });
 }
 
+function formatDate(value) {
+  return new Date(value).toLocaleDateString([], { timeZone:"UTC", year:"numeric", month:"short", day:"numeric" });
+}
+
 function dateWindow(dateValue) {
   const day = new Date(`${dateValue}T00:00:00Z`);
   return {
@@ -114,9 +118,17 @@ async function load(dateValue = new Date().toISOString().slice(0,10), requestedJ
       `<button class="slot" data-start="${escapeHtml(slot.startTime)}" data-end="${escapeHtml(slot.endTime)}" data-resource="${escapeHtml(slot.resourceId)}" ${canSchedule ? "" : "disabled"}>${escapeHtml(formatTime(slot.startTime))} – ${escapeHtml(formatTime(slot.endTime))} · ${escapeHtml(resources.find(resource => resource.id === slot.resourceId)?.name || slot.resourceId)}</button>`
     ).join("") || "<p>No available times.</p>";
 
-    document.getElementById("appointments").innerHTML = appointments.map(appointment =>
-      `<div class="row"><strong>${escapeHtml(formatTime(appointment.startTime))} – ${escapeHtml(formatTime(appointment.endTime))}</strong><span>${escapeHtml(appointment.status)}</span></div>`
-    ).join("") || "<p>No appointments yet.</p>";
+    document.getElementById("appointments").innerHTML = appointments.map(appointment => {
+      const client = jobs.find(job => job.clientId === appointment.clientId);
+      const assignedResources = (appointment.memberIds || [])
+        .map(id => resources.find(resource => resource.id === id)?.name || id);
+      return `<div class="row appointment-row">
+        <strong>${escapeHtml(client?.title || appointment.clientId || "Client not linked")}</strong>
+        <span>${escapeHtml(formatDate(appointment.startTime))} · ${escapeHtml(formatTime(appointment.startTime))} – ${escapeHtml(formatTime(appointment.endTime))}</span>
+        <span>Auditor/staff: ${escapeHtml(assignedResources.join(", ") || "Not assigned")}</span>
+        <span>Status: ${escapeHtml(appointment.status)}</span>
+      </div>`;
+    }).join("") || "<p>No appointments yet.</p>";
 
     document.getElementById("job-select").addEventListener("change", event => {
       selectedJobId = event.target.value;

@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - development
+      - codex/vercel-preview-runtime
   pull_request:
     branches:
       - main

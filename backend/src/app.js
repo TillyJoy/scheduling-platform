@@ -367,7 +367,9 @@ function principal() {
 }
 
 async function ensureDurableDemoData(state) {
-  if (!state.databasePool || process.env.NODE_ENV !== "development") return;
+  const localDevelopment = process.env.NODE_ENV === "development";
+  const isolatedPreview = process.env.VERCEL_ENV === "preview" && process.env.PREVIEW_DEMO_MODE === "true";
+  if (!state.databasePool || (!localDevelopment && !isolatedPreview)) return;
   const demoPrincipal = principal();
   await state.transaction(demoPrincipal, "demo.bootstrap", async db => {
     await db.query(
@@ -378,6 +380,18 @@ async function ensureDurableDemoData(state) {
       `INSERT INTO clients (id, organization_id, first_name, last_name)
        VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO NOTHING`,
       ["client-1", "demo-org", "Demo", "Client"]
+    );
+    await db.query(
+      `INSERT INTO properties (id, organization_id, address, city, state, postal_code)
+       VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (organization_id, id) DO NOTHING`,
+      ["property-1", "demo-org", "123 Main St", "Demo City", "MA", "01000"]
+    );
+    await db.query(
+      `INSERT INTO client_property_relationships
+        (id, organization_id, client_id, property_id, relationship_type, start_at)
+       VALUES ($1, $2, $3, $4, $5, now())
+       ON CONFLICT DO NOTHING`,
+      ["client-property-1", "demo-org", "client-1", "property-1", "resident"]
     );
     await db.query(
       "INSERT INTO users (id, status) VALUES ($1, 'active') ON CONFLICT (id) DO UPDATE SET status = 'active', updated_at = now()",
@@ -563,7 +577,8 @@ function createHandler(state, {
   identityProviderAdapter = state.identityProviderAdapter,
   allowDevelopmentBypass =
     process.env.NODE_ENV === "development" &&
-    process.env.ALLOW_DEVELOPMENT_AUTH_BYPASS === "true"
+    process.env.ALLOW_DEVELOPMENT_AUTH_BYPASS === "true",
+  allowPreviewDemoLogin = false
 } = {}) {
   return async (req, res) => {
     try {
@@ -577,7 +592,7 @@ function createHandler(state, {
         return staticFile(res, FRONTEND_FILES[path]);
       }
       if (req.method === "POST" && path === "/api/auth/dev-login") {
-        if (process.env.NODE_ENV !== "development") {
+        if (process.env.NODE_ENV !== "development" && !allowPreviewDemoLogin) {
           return json(res, 404, { error: "Route not found" });
         }
         if (!(authenticationService instanceof AuthenticationService)) {
@@ -618,7 +633,7 @@ function createHandler(state, {
       } else if (allowDevelopmentBypass) {
         p = principal();
       } else {
-        if (process.env.NODE_ENV === "production" && !state.identityService) {
+        if (process.env.NODE_ENV === "production" && !state.identityService && !allowPreviewDemoLogin) {
           const error = new Error("Identity persistence is not configured");
           error.statusCode = 503;
           throw error;
@@ -920,7 +935,8 @@ function createHandler(state, {
         return json(res, 200, resources.filter(resource => resource.active !== false));
       }
       if (req.method === "GET" && path === "/api/appointments") {
-        return json(res, 200, state.appointmentService.list({ principal: p }).map(appointment => ({
+        const appointments = await state.appointmentService.list({ principal: p });
+        return json(res, 200, appointments.map(appointment => ({
           ...appointment,
           startTime: appointment.startTime.toISOString(),
           endTime: appointment.endTime.toISOString()
@@ -934,6 +950,14 @@ function createHandler(state, {
         const start = url.searchParams.get("start") || new Date().toISOString();
         const end = url.searchParams.get("end") || new Date(new Date(start).getTime() + 9 * 60 * 60000).toISOString();
         ensureDemoAvailability(state, start);
+        if (state.databasePool) {
+          const [appointments, assignments] = await Promise.all([
+            state.appointmentService.list({ principal: p, startTime: start, endTime: end }),
+            state.assignmentService.list({ principal: p, startTime: start, endTime: end })
+          ]);
+          state.appointments.splice(0, state.appointments.length, ...appointments);
+          state.assignments.splice(0, state.assignments.length, ...assignments);
+        }
         const slots = state.schedulingService.findAvailableSlots({
           organizationId: p.organizationId,
           serviceIds: (url.searchParams.get("services") || "AMP").split(",").filter(Boolean),
@@ -1027,6 +1051,18 @@ function createHandler(state, {
         }
         if (input.organizationId && input.organizationId !== p.organizationId) {
           return json(res, 403, { error: "Not authorized for the requested organization" });
+        }
+        // Vercel preview requests can reach different serverless instances.
+        // Rebuild today's deterministic demo availability on the write instance,
+        // but never manufacture availability for arbitrary dates supplied by a client.
+        const requestedStart = new Date(input.startTime);
+        const today = new Date();
+        const isCurrentUtcDay = !Number.isNaN(requestedStart.getTime()) &&
+          requestedStart.toISOString().slice(0, 10) === today.toISOString().slice(0, 10);
+        const previewDemoMode = process.env.VERCEL_ENV === "preview" &&
+          process.env.PREVIEW_DEMO_MODE === "true";
+        if (state.demoAvailability && previewDemoMode && isCurrentUtcDay) {
+          ensureDemoAvailability(state, input.startTime);
         }
         const appointment = await state.appointmentService.create({
           ...input,

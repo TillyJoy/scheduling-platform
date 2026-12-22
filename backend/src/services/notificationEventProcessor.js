@@ -126,7 +126,7 @@ class NotificationEventProcessor {
     const results = [];
     for (const { rule, templates } of snapshot) {
       const recipients = await this.#resolveAndAuthorize(rule, event, principal);
-      if (!recipients.length) throw new Error("No recipientId or typed recipient reference could be resolved for the rule");
+      if (!recipients.length) throw this.#permanentError("No recipientId or typed recipient reference could be resolved for the rule");
       for (const recipient of recipients) {
         for (const template of templates) {
           results.push(await this.#processOneDurable({ principal, event, rule, template, recipient }));

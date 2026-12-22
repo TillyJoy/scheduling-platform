@@ -147,6 +147,19 @@ test("preview demo appointments persist across independent server instances", { 
       assert.deepEqual(result.body[0].memberIds, ["auditor-1"]);
       assert.equal(result.body[0].workOrderId, "preview-persistent-work-order");
     }
+
+    const availabilityAfterBooking = await request(
+      secondInstance,
+      "GET",
+      "/api/availability?durationMinutes=90&services=AMP,WX&start=2026-12-22T00%3A00%3A00.000Z&end=2026-12-23T00%3A00%3A00.000Z",
+      undefined,
+      token
+    );
+    assert.equal(availabilityAfterBooking.status, 200);
+    assert.ok(availabilityAfterBooking.body.every(slot =>
+      new Date(slot.endTime) <= new Date(created.body.startTime) ||
+      new Date(slot.startTime) >= new Date(created.body.endTime)
+    ), "persisted appointments must be excluded from subsequent availability results");
   } finally {
     for (const server of servers.reverse()) {
       if (server.listening) await new Promise(resolve => server.close(resolve));

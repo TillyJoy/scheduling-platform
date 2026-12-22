@@ -246,3 +246,37 @@ test("delivery of a non-User recipient requires an explicit domain authorization
   assert.equal(sent.status, "delivered");
   assert.equal(authorized.providerCalls, 1);
 });
+
+
+test("permanent notification processing failures dead-letter the event without retry", async () => {
+  let failureWrite;
+  const event = { id: "event-invalid-recipient", organizationId, eventType: "test.event" };
+  const outboxEntry = {
+    id: "outbox-invalid-recipient", eventId: event.id, attempts: 1,
+    lockedAt: new Date("2026-12-17T12:00:00.000Z")
+  };
+  const worker = new NotificationDeliveryWorker({
+    transaction: async (_principal, _action, work) => work({}),
+    outboxRepository: {
+      recoverStale: async () => [],
+      claimBatch: async () => [outboxEntry],
+      markFailed: async args => { failureWrite = args; return { status: args.terminal ? "dead_letter" : "failed" }; }
+    },
+    eventRepository: { get: async () => event },
+    notificationEventProcessor: { process: async () => {
+      const error = new Error("No recipientId or typed recipient reference could be resolved for the rule");
+      error.failureClass = "permanent";
+      throw error;
+    } },
+    notificationRepository: {},
+    deliveryAttemptRepository: {},
+    principalFactory: () => principal,
+    now: () => new Date("2026-12-17T12:01:00.000Z"),
+    logger: { error() {}, warn() {} }
+  });
+
+  const [result] = await worker.processOrganization(organizationId);
+  assert.equal(result.status, "dead_letter");
+  assert.equal(failureWrite.terminal, true);
+  assert.equal(failureWrite.outboxId, outboxEntry.id);
+});

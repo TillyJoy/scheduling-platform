@@ -105,6 +105,11 @@ test("preview demo appointments persist across independent server instances", { 
     const login = await request(firstInstance, "POST", "/api/auth/dev-login");
     assert.equal(login.status, 200);
     const token = login.body.token;
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+    const start = today.toISOString();
+    const end = new Date(today.getTime() + 24 * 60 * 60 * 1000).toISOString();
+    const availabilityPath = `/api/availability?durationMinutes=90&services=AMP,WX&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`;
 
     const workOrder = await request(firstInstance, "POST", "/api/work-orders", {
       id: "preview-persistent-work-order",
@@ -116,7 +121,7 @@ test("preview demo appointments persist across independent server instances", { 
     const available = await request(
       firstInstance,
       "GET",
-      "/api/availability?durationMinutes=90&services=AMP,WX&start=2026-12-22T00%3A00%3A00.000Z&end=2026-12-23T00%3A00%3A00.000Z",
+      availabilityPath,
       undefined,
       token
     );
@@ -151,7 +156,7 @@ test("preview demo appointments persist across independent server instances", { 
     const availabilityAfterBooking = await request(
       secondInstance,
       "GET",
-      "/api/availability?durationMinutes=90&services=AMP,WX&start=2026-12-22T00%3A00%3A00.000Z&end=2026-12-23T00%3A00%3A00.000Z",
+      availabilityPath,
       undefined,
       token
     );

@@ -119,8 +119,8 @@ test("staff can list, inspect, and create an assignment through the authenticate
 
     await page.goto(application.baseUrl);
 
-    await expect(page.getByRole("button", { name: "Development sign in" })).toBeVisible();
-    await page.getByRole("button", { name: "Development sign in" }).click();
+    await expect(page.getByRole("button", { name: "Demo sign in" })).toBeVisible();
+    await page.getByRole("button", { name: "Demo sign in" }).click();
     await expect(page.getByText(DEMO_ORGANIZATION_ID, { exact: true })).toBeVisible();
     const listResponsePromise = page.waitForResponse(response =>
       response.request().method() === "GET" && new URL(response.url()).pathname === "/api/assignments"

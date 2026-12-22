@@ -563,7 +563,8 @@ function createHandler(state, {
   identityProviderAdapter = state.identityProviderAdapter,
   allowDevelopmentBypass =
     process.env.NODE_ENV === "development" &&
-    process.env.ALLOW_DEVELOPMENT_AUTH_BYPASS === "true"
+    process.env.ALLOW_DEVELOPMENT_AUTH_BYPASS === "true",
+  allowPreviewDemoLogin = false
 } = {}) {
   return async (req, res) => {
     try {
@@ -577,7 +578,7 @@ function createHandler(state, {
         return staticFile(res, FRONTEND_FILES[path]);
       }
       if (req.method === "POST" && path === "/api/auth/dev-login") {
-        if (process.env.NODE_ENV !== "development") {
+        if (process.env.NODE_ENV !== "development" && !allowPreviewDemoLogin) {
           return json(res, 404, { error: "Route not found" });
         }
         if (!(authenticationService instanceof AuthenticationService)) {
@@ -618,7 +619,7 @@ function createHandler(state, {
       } else if (allowDevelopmentBypass) {
         p = principal();
       } else {
-        if (process.env.NODE_ENV === "production" && !state.identityService) {
+        if (process.env.NODE_ENV === "production" && !state.identityService && !allowPreviewDemoLogin) {
           const error = new Error("Identity persistence is not configured");
           error.statusCode = 503;
           throw error;

@@ -367,7 +367,9 @@ function principal() {
 }
 
 async function ensureDurableDemoData(state) {
-  if (!state.databasePool || process.env.NODE_ENV !== "development") return;
+  const localDevelopment = process.env.NODE_ENV === "development";
+  const isolatedPreview = process.env.VERCEL_ENV === "preview" && process.env.PREVIEW_DEMO_MODE === "true";
+  if (!state.databasePool || (!localDevelopment && !isolatedPreview)) return;
   const demoPrincipal = principal();
   await state.transaction(demoPrincipal, "demo.bootstrap", async db => {
     await db.query(

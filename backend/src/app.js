@@ -1029,6 +1029,10 @@ function createHandler(state, {
         if (input.organizationId && input.organizationId !== p.organizationId) {
           return json(res, 403, { error: "Not authorized for the requested organization" });
         }
+        // Vercel preview requests can reach different serverless instances.
+        // Rebuild the deterministic demo availability window on the write request
+        // instead of relying on an earlier GET /api/availability invocation.
+        if (state.demoAvailability) ensureDemoAvailability(state, input.startTime);
         const appointment = await state.appointmentService.create({
           ...input,
           principal: p,

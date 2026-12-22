@@ -1070,3 +1070,55 @@ test("notification configuration API supports tenant-scoped template versioning 
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+
+test("explicit preview demo mode supports signed demo sessions without enabling production auth bypass", async () => {
+  const previousNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = "production";
+  const authenticationService = new AuthenticationService({ secret: AUTH_SECRET });
+  const state = createAppState({ authenticationService });
+  const server = http.createServer(createHandler(state, {
+    allowDevelopmentBypass: false,
+    allowPreviewDemoLogin: true
+  }));
+  await new Promise(resolve => server.listen(0, resolve));
+  try {
+    const login = await request(server, "POST", "/api/auth/dev-login");
+    assert.equal(login.status, 200);
+    assert.equal(login.body.organizationId, "demo-org");
+
+    const session = await request(server, "GET", "/api/auth/me", null, {
+      Authorization: `Bearer ${login.body.token}`
+    });
+    assert.equal(session.status, 200);
+    assert.equal(session.body.userId, "demo-user");
+    assert.equal(session.body.organizationId, "demo-org");
+
+    const jobs = await request(server, "GET", "/api/jobs", null, {
+      Authorization: `Bearer ${login.body.token}`
+    });
+    assert.equal(jobs.status, 200);
+    assert.equal(jobs.body[0].id, "job-1");
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+  }
+});
+
+test("production demo login remains disabled unless preview demo mode is explicitly enabled", async () => {
+  const previousNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = "production";
+  const authenticationService = new AuthenticationService({ secret: AUTH_SECRET });
+  const state = createAppState({ authenticationService });
+  const server = http.createServer(createHandler(state, { allowDevelopmentBypass: false }));
+  await new Promise(resolve => server.listen(0, resolve));
+  try {
+    const login = await request(server, "POST", "/api/auth/dev-login");
+    assert.equal(login.status, 404);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+  }
+});

@@ -36,6 +36,10 @@ function request(server, method, path, body, token) {
 }
 
 test("preview demo appointment creation rebuilds availability on a separate serverless instance", async () => {
+  const previousVercelEnv = process.env.VERCEL_ENV;
+  const previousPreviewDemoMode = process.env.PREVIEW_DEMO_MODE;
+  process.env.VERCEL_ENV = "preview";
+  process.env.PREVIEW_DEMO_MODE = "true";
   const authenticationService = new AuthenticationService({ secret: AUTH_SECRET });
   const token = authenticationService.issueToken({
     userId: "demo-user",
@@ -61,8 +65,10 @@ test("preview demo appointment creation rebuilds availability on a separate serv
   ]);
 
   try {
-    const start = "2026-12-22T00:00:00.000Z";
-    const end = "2026-12-23T00:00:00.000Z";
+    const startDate = new Date();
+    startDate.setUTCHours(0, 0, 0, 0);
+    const start = startDate.toISOString();
+    const end = new Date(startDate.getTime() + 24 * 60 * 60 * 1000).toISOString();
     const available = await request(
       availabilityServer,
       "GET",
@@ -102,5 +108,9 @@ test("preview demo appointment creation rebuilds availability on a separate serv
       new Promise(resolve => availabilityServer.close(resolve)),
       new Promise(resolve => appointmentServer.close(resolve))
     ]);
+    if (previousVercelEnv === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = previousVercelEnv;
+    if (previousPreviewDemoMode === undefined) delete process.env.PREVIEW_DEMO_MODE;
+    else process.env.PREVIEW_DEMO_MODE = previousPreviewDemoMode;
   }
 });

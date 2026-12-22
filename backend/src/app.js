@@ -382,6 +382,18 @@ async function ensureDurableDemoData(state) {
       ["client-1", "demo-org", "Demo", "Client"]
     );
     await db.query(
+      `INSERT INTO properties (id, organization_id, address, city, state, postal_code)
+       VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (organization_id, id) DO NOTHING`,
+      ["property-1", "demo-org", "123 Main St", "Demo City", "MA", "01000"]
+    );
+    await db.query(
+      `INSERT INTO client_property_relationships
+        (id, organization_id, client_id, property_id, relationship_type, start_at)
+       VALUES ($1, $2, $3, $4, $5, now())
+       ON CONFLICT DO NOTHING`,
+      ["client-property-1", "demo-org", "client-1", "property-1", "resident"]
+    );
+    await db.query(
       "INSERT INTO users (id, status) VALUES ($1, 'active') ON CONFLICT (id) DO UPDATE SET status = 'active', updated_at = now()",
       ["demo-user"]
     );

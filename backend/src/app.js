@@ -950,6 +950,14 @@ function createHandler(state, {
         const start = url.searchParams.get("start") || new Date().toISOString();
         const end = url.searchParams.get("end") || new Date(new Date(start).getTime() + 9 * 60 * 60000).toISOString();
         ensureDemoAvailability(state, start);
+        if (state.databasePool) {
+          const [appointments, assignments] = await Promise.all([
+            state.appointmentService.list({ principal: p, startTime: start, endTime: end }),
+            state.assignmentService.list({ principal: p, startTime: start, endTime: end })
+          ]);
+          state.appointments.splice(0, state.appointments.length, ...appointments);
+          state.assignments.splice(0, state.assignments.length, ...assignments);
+        }
         const slots = state.schedulingService.findAvailableSlots({
           organizationId: p.organizationId,
           serviceIds: (url.searchParams.get("services") || "AMP").split(",").filter(Boolean),
